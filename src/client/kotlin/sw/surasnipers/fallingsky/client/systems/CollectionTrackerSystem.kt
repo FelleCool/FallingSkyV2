@@ -8,9 +8,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.HoverEvent
 import net.minecraft.resources.Identifier
-import sw.surasnipers.fallingsky.client.config.SackGroup
-import sw.surasnipers.fallingsky.client.config.SackTrackerConfig
-import sw.surasnipers.fallingsky.client.gui.SackHudPositionScreen
+import sw.surasnipers.fallingsky.client.config.CollectionGroup
+import sw.surasnipers.fallingsky.client.config.CollectionTrackerConfig
+import sw.surasnipers.fallingsky.client.gui.CollectionHudPositionScreen
 import sw.surasnipers.fallingsky.client.utils.ChatUtils
 import java.util.Locale
 
@@ -30,9 +30,9 @@ import java.util.Locale
  * (and not across long breaks), so AFK time doesn't drag the numbers down. The data is saved, so the
  * average gets more accurate the longer you play.
  */
-object SackTrackerSystem {
+object CollectionTrackerSystem {
 
-    private val HUD_ID = Identifier.fromNamespaceAndPath("fallingsky", "sack_tracker")
+    private val HUD_ID = Identifier.fromNamespaceAndPath("fallingsky", "collection_tracker")
 
     /** One line of the hover text, e.g. "  +12 Enchanted Bone (Combat Sack)". Same pattern as SkyHanni. */
     private val CHANGE_PATTERN = Regex(""" *(?<delta>[+-][\d,]+) (?<item>.+) \((?<sacks>.+)\)""")
@@ -94,18 +94,18 @@ object SackTrackerSystem {
         if (location == lastLocation) return
         lastLocation = location
 
-        val groups = SackTrackerConfig.groups
+        val groups = CollectionTrackerConfig.groups
         val match = groups.entries.firstOrNull { area != null && it.value.location.equals(area, ignoreCase = true) }
             ?: groups.entries.firstOrNull { island != null && it.value.location.equals(island, ignoreCase = true) }
             ?: return
-        if (SackTrackerConfig.activeGroup == match.key) return
-        SackTrackerConfig.activeGroup = match.key
-        SackTrackerConfig.save()
-        ChatUtils.send("Sack tracker: showing group '${match.key}' (${match.value.location})")
+        if (CollectionTrackerConfig.activeGroup == match.key) return
+        CollectionTrackerConfig.activeGroup = match.key
+        CollectionTrackerConfig.save()
+        ChatUtils.send("Collection tracker: showing group '${match.key}' (${match.value.location})")
     }
 
     fun register() {
-        SackTrackerConfig.load()
+        CollectionTrackerConfig.load()
         ClientReceiveMessageEvents.GAME.register { message, overlay ->
             if (!overlay && !ChatUtils.isSending) onMessage(message)
         }
@@ -140,13 +140,13 @@ object SackTrackerSystem {
     fun recordGains(gained: List<Pair<String, Long>>, total: Long, window: Long) {
         if (gained.isEmpty() && total == 0L) return
         val now = System.currentTimeMillis()
-        for ((item, count) in gained) SackTrackerConfig.items.merge(item, count, Long::plus)
-        SackTrackerConfig.totalItems += total
-        SackTrackerConfig.trackedMillis += collectingTime(ALL_ITEMS_KEY, now, window)
+        for ((item, count) in gained) CollectionTrackerConfig.items.merge(item, count, Long::plus)
+        CollectionTrackerConfig.totalItems += total
+        CollectionTrackerConfig.trackedMillis += collectingTime(ALL_ITEMS_KEY, now, window)
 
         // A group is left alone unless one of its items came in: its counts, time and per-hour don't change.
         // Inside a group, an item only gets time when it came in itself.
-        for ((name, group) in SackTrackerConfig.groups) {
+        for ((name, group) in CollectionTrackerConfig.groups) {
             val ours = gained.filter { it.first in group.items }
             if (ours.isEmpty()) continue
             group.trackedMillis += collectingTime(name, now, window)
@@ -155,7 +155,7 @@ object SackTrackerSystem {
                 group.addItemTime(item, collectingTime(itemKey(name, item), now, window))
             }
         }
-        SackTrackerConfig.save()
+        CollectionTrackerConfig.save()
     }
 
     /** Key in [lastMessageAt] for one item of a group. */
@@ -190,40 +190,40 @@ object SackTrackerSystem {
     }
 
     /** "All items" collecting time, ticking live. */
-    fun allItemsMillis(): Long = SackTrackerConfig.trackedMillis + pendingMillis(ALL_ITEMS_KEY)
+    fun allItemsMillis(): Long = CollectionTrackerConfig.trackedMillis + pendingMillis(ALL_ITEMS_KEY)
 
     /** A group's collecting time, ticking live. */
-    fun groupMillis(name: String, group: SackGroup): Long = group.trackedMillis + pendingMillis(name)
+    fun groupMillis(name: String, group: CollectionGroup): Long = group.trackedMillis + pendingMillis(name)
 
     /** How long an item of a group was actually coming in, ticking live. */
-    fun groupItemMillis(name: String, group: SackGroup, item: String): Long =
+    fun groupItemMillis(name: String, group: CollectionGroup, item: String): Long =
         group.itemMillisOf(item) + pendingMillis(itemKey(name, item))
 
     /** The group's [items] per hour of collecting the group. `null` if there isn't enough data yet. */
-    fun groupPerHour(name: String, group: SackGroup, items: Collection<String> = group.items): Long? =
+    fun groupPerHour(name: String, group: CollectionGroup, items: Collection<String> = group.items): Long? =
         perHour(items.sumOf { group.countOf(it) }, groupMillis(name, group))
 
     /** Coins [counts] (item name to count) are worth at the chosen price. Items without a price count as 0. */
     fun coinValue(counts: Iterable<Pair<String, Long>>): Long {
-        val mode = SackTrackerConfig.priceMode
+        val mode = CollectionTrackerConfig.priceMode
         return counts.sumOf { (item, count) -> count * (SkyblockPrices.priceOf(item, mode) ?: 0.0) }.toLong()
     }
 
     /** The coin estimate line, e.g. "Coins: 1.2M (350.5k/h, insta-sell)". */
     fun coinText(value: Long, millis: Long): String {
-        val mode = SackTrackerConfig.priceMode.shortLabel
+        val mode = CollectionTrackerConfig.priceMode.shortLabel
         if (!SkyblockPrices.isLoaded) return "Coins: loading prices..."
         val rate = perHour(value, millis)?.let { "${formatCoins(it)}/h" } ?: "--/h"
         return "Coins: ${formatCoins(value)} ($rate, $mode)"
     }
 
     /** Coins of a group's [items], and its coin estimate line. */
-    fun groupCoinText(name: String, group: SackGroup, items: Collection<String> = group.items): String =
+    fun groupCoinText(name: String, group: CollectionGroup, items: Collection<String> = group.items): String =
         coinText(coinValue(items.map { it to group.countOf(it) }), groupMillis(name, group))
 
     /** Coin estimate line for all items. */
     fun allItemsCoinText(): String =
-        coinText(coinValue(SackTrackerConfig.items.entries.map { it.key to it.value }), allItemsMillis())
+        coinText(coinValue(CollectionTrackerConfig.items.entries.map { it.key to it.value }), allItemsMillis())
 
     /** e.g. "950", "12.3k", "1.25M", "2.10B". */
     fun formatCoins(coins: Long): String = when {
@@ -237,7 +237,7 @@ object SackTrackerSystem {
 
     /** Items sorted with the most collected first. */
     fun sortedItems(): List<Pair<String, Long>> =
-        SackTrackerConfig.items.entries.sortedByDescending { it.value }.map { it.key to it.value }
+        CollectionTrackerConfig.items.entries.sortedByDescending { it.value }.map { it.key to it.value }
 
     /**
      * How many of [count] you get per hour over [millis] of collecting time (all items' time by default,
@@ -272,9 +272,9 @@ object SackTrackerSystem {
         formatDuration(millis) + if (isPaused(key)) ", paused" else ""
 
     private fun renderHud(graphics: GuiGraphicsExtractor) {
-        if (!SackTrackerConfig.hudEnabled) return
+        if (!CollectionTrackerConfig.hudEnabled) return
         // The move screen draws its own preview; drawing the HUD too would show it twice.
-        if (Minecraft.getInstance().gui.screen() is SackHudPositionScreen) return
+        if (Minecraft.getInstance().gui.screen() is CollectionHudPositionScreen) return
         drawHud(graphics, hudLines())
     }
 
@@ -286,26 +286,26 @@ object SackTrackerSystem {
      * Hidden items are left out. Empty if there is nothing to show yet.
      */
     fun hudLines(): List<HudLine> {
-        val name = SackTrackerConfig.activeGroup
-        val group = SackTrackerConfig.activeGroup()
-        val hidden = SackTrackerConfig.hiddenItems
+        val name = CollectionTrackerConfig.activeGroup
+        val group = CollectionTrackerConfig.activeGroup()
+        val hidden = CollectionTrackerConfig.hiddenItems
         val lines = ArrayList<HudLine>()
 
         if (name != null && group != null) {
             // The group's own counts and time. Each item's per-hour uses only the time that item was coming in.
             val shown = group.items.filter { it !in hidden }.sortedByDescending { group.countOf(it) }
-            lines += HudLine("Sack Tracker: $name (${timerText(groupMillis(name, group), name)})", GOLD)
+            lines += HudLine("Collection Tracker: $name (${timerText(groupMillis(name, group), name)})", GOLD)
             val groupTotal = shown.sumOf { group.countOf(it) }
             val totalRate = formatPerHour(groupPerHour(name, group, shown))
             lines += HudLine("Group total: ${formatNumber(groupTotal)} ($totalRate)", WHITE)
             lines += HudLine(groupCoinText(name, group, shown), COIN_COLOR)
-            if (shown.isEmpty()) lines += HudLine("No items in this group (/sk sacks)", GRAY)
+            if (shown.isEmpty()) lines += HudLine("No items in this group (/sk collection)", GRAY)
             shown.mapTo(lines) { itemLine(it, group.countOf(it), groupItemMillis(name, group, it)) }
         } else {
-            val total = SackTrackerConfig.totalItems
+            val total = CollectionTrackerConfig.totalItems
             if (total == 0L) return emptyList()
             val millis = allItemsMillis()
-            lines += HudLine("Sack Tracker (${timerText(millis, ALL_ITEMS_KEY)})", GOLD)
+            lines += HudLine("Collection Tracker (${timerText(millis, ALL_ITEMS_KEY)})", GOLD)
             lines += HudLine("All items: ${formatNumber(total)} (${formatRate(total, millis)})", WHITE)
             lines += HudLine(allItemsCoinText(), COIN_COLOR)
             sortedItems().filter { it.first !in hidden }.take(HUD_MAX_ITEMS)
@@ -320,7 +320,7 @@ object SackTrackerSystem {
     /** Width and height of the HUD in GUI pixels, background included. */
     fun hudSize(lines: List<HudLine>): Pair<Float, Float> {
         val font = Minecraft.getInstance().font
-        val scale = SackTrackerConfig.hudScale
+        val scale = CollectionTrackerConfig.hudScale
         val width = (lines.maxOfOrNull { font.width(it.text) } ?: 0) + 2 * HUD_PADDING
         val height = lines.size * font.lineHeight + 2 * HUD_PADDING
         return width * scale to height * scale
@@ -330,11 +330,11 @@ object SackTrackerSystem {
     fun drawHud(graphics: GuiGraphicsExtractor, lines: List<HudLine>) {
         if (lines.isEmpty()) return
         val font = Minecraft.getInstance().font
-        val scale = SackTrackerConfig.hudScale
+        val scale = CollectionTrackerConfig.hudScale
         val width = lines.maxOf { font.width(it.text) }
         val pose = graphics.pose()
         pose.pushMatrix()
-        pose.translate(graphics.guiWidth() * SackTrackerConfig.hudX, graphics.guiHeight() * SackTrackerConfig.hudY)
+        pose.translate(graphics.guiWidth() * CollectionTrackerConfig.hudX, graphics.guiHeight() * CollectionTrackerConfig.hudY)
         pose.scale(scale, scale)
         graphics.fill(0, 0, width + 2 * HUD_PADDING, lines.size * font.lineHeight + 2 * HUD_PADDING, HUD_BACKGROUND)
         lines.forEachIndexed { i, line ->

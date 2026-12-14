@@ -6,10 +6,10 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.item.ItemStack
-import sw.surasnipers.fallingsky.client.config.SackTrackerConfig
+import sw.surasnipers.fallingsky.client.config.CollectionTrackerConfig
 
 /**
- * Tracks items that come into your inventory (not only into sacks) for the sack tracker.
+ * Tracks items that come into your inventory (not only into sacks) for the collection tracker.
  *
  * Every tick it counts the items in the inventory by name and compares with the last count. Items that
  * went up are gained. To not count things you didn't actually get:
@@ -38,7 +38,7 @@ object InventoryTracker {
     /** How long a gain waits before it's counted, so a late drop / sack message can still cancel it. */
     private const val PENDING_MILLIS = 1_000L
 
-    /** The time each counted gain covers, for the sack tracker's timer. */
+    /** The time each counted gain covers, for the collection tracker's timer. */
     private const val GAIN_WINDOW_MILLIS = 1_000L
 
     private class Ignored(var count: Long, var expiresAt: Long)
@@ -79,7 +79,7 @@ object InventoryTracker {
     fun tick() {
         val mc = Minecraft.getInstance()
         val player = mc.player
-        if (!SackTrackerConfig.trackInventory || player == null || mc.level == null) {
+        if (!CollectionTrackerConfig.trackInventory || player == null || mc.level == null) {
             reset()
             return
         }
@@ -126,7 +126,7 @@ object InventoryTracker {
             if (gain.count > 0) gained.merge(gain.item, gain.count, Long::plus)
         }
         if (gained.isEmpty()) return
-        SackTrackerSystem.recordGains(gained.toList(), gained.values.sum(), GAIN_WINDOW_MILLIS)
+        CollectionTrackerSystem.recordGains(gained.toList(), gained.values.sum(), GAIN_WINDOW_MILLIS)
     }
 
     /** Item counts by name: every inventory slot (armor and offhand too), plus the item on the cursor. */

@@ -8,7 +8,7 @@ import sw.surasnipers.fallingsky.client.keybinds.ModKeybinds
 import sw.surasnipers.fallingsky.client.systems.ChatAlertSystem
 import sw.surasnipers.fallingsky.client.systems.GlowSystem
 import sw.surasnipers.fallingsky.client.systems.InventoryTracker
-import sw.surasnipers.fallingsky.client.systems.SackTrackerSystem
+import sw.surasnipers.fallingsky.client.systems.CollectionTrackerSystem
 
 class FallingskyClient : ClientModInitializer {
 
@@ -16,14 +16,14 @@ class FallingskyClient : ClientModInitializer {
         ModKeybinds.register()
         ModCommands.register()
         ChatAlertSystem.register()
-        SackTrackerSystem.register()
+        CollectionTrackerSystem.register()
         InventoryTracker.register()
 
         ClientTickEvents.END_CLIENT_TICK.register { client ->
             ModKeybinds.tick()
             GlowSystem.tick(client)
             ChatAlertSystem.tick()
-            SackTrackerSystem.tick()
+            CollectionTrackerSystem.tick()
             InventoryTracker.tick()
             ScreenOpener.tick(client)
         }

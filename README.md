@@ -8,7 +8,7 @@ All commands start with **`/sk`**. Type `/sk ` and press Tab to see them.
 
 - [Mob glow](#mob-glow): outlines the mobs you hunt, and the souls they drop.
 - [Chat alerts](#chat-alerts): big on-screen text and a sound when a chat message matches.
-- [Sack tracker](#sack-tracker): what goes into your sacks, and how much you get per hour.
+- [Collection tracker](#collection-tracker): what goes into your sacks and inventory, how much you get per hour, and what it is worth.
 
 ---
 
@@ -77,7 +77,7 @@ The sound plays on the **Master** volume channel, so it is only as loud as your 
 
 ---
 
-## Sack tracker
+## Collection tracker
 
 Hypixel sends a `[Sacks] +45 items. (Last 30s.)` message when items go into your sacks; hovering it lists
 the items. The tracker reads that list (the same way SkyHanni does) and shows on screen what you got and
@@ -87,7 +87,7 @@ how many per hour.
   seconds without items the timer pauses, and that gap isn't counted.
 - The data is saved, so the average gets more accurate the longer you play.
 - **Coins:** an estimate of what the items are worth, and coins per hour. Switch between **bazaar
-  insta-sell**, **bazaar sell offer** and **NPC price** with the **Price** button or `/sk sacks price`.
+  insta-sell**, **bazaar sell offer** and **NPC price** with the **Price** button or `/sk collection price`.
   Prices come from Hypixel's public API; items not on the bazaar use their NPC price.
 - **Groups:** pick the items you care about (e.g. a "fig" group with Fig Log and Mangrove Log). Each group
   has its own counts and time, and only changes when one of its items comes in. Each item's per-hour only
@@ -101,15 +101,15 @@ how many per hour.
 
 | Command | What it does |
 |---|---|
-| `/sk sacks` | Open the sack tracker screen |
-| `/sk sacks hud` | Show / hide the HUD |
-| `/sk sacks move` | Move and resize the HUD (drag to move, scroll to resize) |
-| `/sk sacks price` | Switch the coin estimate: insta-sell → sell offer → NPC |
-| `/sk sacks inventory` | Also count items that come into your inventory (on / off) |
-| `/sk sacks group <name>` | Show a group on the HUD |
-| `/sk sacks group all` | Show all items on the HUD |
+| `/sk collection` | Open the collection tracker screen |
+| `/sk collection hud` | Show / hide the HUD |
+| `/sk collection move` | Move and resize the HUD (drag to move, scroll to resize) |
+| `/sk collection price` | Switch the coin estimate: insta-sell → sell offer → NPC |
+| `/sk collection inventory` | Also count items that come into your inventory (on / off) |
+| `/sk collection group <name>` | Show a group on the HUD |
+| `/sk collection group all` | Show all items on the HUD |
 
-**Sack tracker screen (`/sk sacks`):**
+**Collection tracker screen (`/sk collection`):**
 
 - `<` / `>` switch between "All items" and your groups.
 - **Create** / **Delete group**.
@@ -127,7 +127,7 @@ how many per hour.
 Saved in `.minecraft/config/fallingsky/`:
 
 - `chat_alerts.json`: lists, screen text, sound, volume, text position
-- `sack_tracker.json`: tracked items and time, groups, hidden items, HUD position
+- `collection_tracker.json`: tracked items and time, groups, hidden items, HUD position
 
 ## Download
 

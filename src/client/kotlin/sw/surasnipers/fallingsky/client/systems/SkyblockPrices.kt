@@ -10,7 +10,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 
-/** Which price an item is worth, for the sack tracker's coin estimate. */
+/** Which price an item is worth, for the collection tracker's coin estimate. */
 enum class PriceMode(val label: String, val shortLabel: String) {
     /** Sell right away to the highest buy order. */
     INSTA_SELL("Bazaar insta-sell", "insta-sell"),
