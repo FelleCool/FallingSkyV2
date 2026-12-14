@@ -5,19 +5,20 @@ import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
-import sw.surasnipers.fallingsky.client.config.SackTrackerConfig
-import sw.surasnipers.fallingsky.client.systems.SackTrackerSystem
+import sw.surasnipers.fallingsky.client.config.CollectionTrackerConfig
+import sw.surasnipers.fallingsky.client.systems.CollectionTrackerSystem
 import sw.surasnipers.fallingsky.client.systems.SkyblockLocation
 
 /**
- * Sack tracker screen. Open it with `/sk sacks`.
+ * Collection tracker screen. Open it with `/sk collection`.
  *
  * - Pick which group the HUD shows with `<` / `>` ("All items" shows the most collected items).
  * - Create / delete groups, and add items to the shown group (from the list, or by typing a name).
  * - Hide items you don't want on the HUD.
  * - Move the HUD, turn it on / off, reset the data.
+ * - Pick which price the coin estimate uses (bazaar insta-sell, bazaar sell offer or NPC).
  */
-class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
+class CollectionTrackerScreen : Screen(Component.literal("Collection Tracker")) {
 
     private companion object {
         const val PANEL_WIDTH = 340
@@ -33,7 +34,6 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
         const val COUNT_COLUMN_X = 125
         const val RATE_COLUMN_X = 185
         const val SMALL_BUTTON_WIDTH = 45
-        const val BOTTOM_BUTTON_WIDTH = 82
         const val WHITE = 0xFFFFFFFF.toInt()
         const val GRAY = 0xFFAAAAAA.toInt()
         const val DARK_GRAY = 0xFF666666.toInt()
@@ -80,25 +80,26 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
 
     private class Row(val y: Int, val data: ListItem, val hidden: Boolean)
 
-    private val group get() = SackTrackerConfig.activeGroup
+    private val group get() = CollectionTrackerConfig.activeGroup
 
     override fun init() {
         shownRows.clear()
         itemBox = null
         left = width / 2 - PANEL_WIDTH / 2
-        var y = TOP + 36
+        var y = TOP + 47
 
         // Group selector: < name >  [Delete]
         groupRowY = y
-        val hasGroups = SackTrackerConfig.groups.isNotEmpty()
+        val hasGroups = CollectionTrackerConfig.groups.isNotEmpty()
         addRenderableWidget(button("<", left, y, 20) { cycleGroup(-1) }).active = hasGroups
         addRenderableWidget(button(">", left + 230, y, 20) { cycleGroup(1) }).active = hasGroups
         addRenderableWidget(button("Delete group", left + 255, y, 85) { deleteGroup() }).active = group != null
         y += ROW_SPACING
 
-        // New group
-        textBox(left, y, 250, "New group name", newGroupText) { newGroupText = it }
-        addRenderableWidget(button("Create group", left + 255, y, 85) { createGroup() })
+        // New group, and which price the coin estimate uses
+        textBox(left, y, 140, "New group name", newGroupText) { newGroupText = it }
+        addRenderableWidget(button("Create", left + 143, y, 60) { createGroup() })
+        addRenderableWidget(button("Price: ${CollectionTrackerConfig.priceMode.shortLabel}", left + 210, y, 130) { cyclePrice() })
         y += ROW_SPACING
 
         // Add an item to the group by name, e.g. one you haven't collected yet
@@ -129,10 +130,10 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
         rows.drop(scroll).take(rowsVisible).forEachIndexed { i, data ->
             val (item, _, _, inGroup) = data
             val rowY = listTop + i * ENTRY_HEIGHT
-            val hidden = item in SackTrackerConfig.hiddenItems
+            val hidden = item in CollectionTrackerConfig.hiddenItems
             shownRows += Row(rowY, data, hidden)
             addRenderableWidget(button(if (hidden) "Show" else "Hide", left + 250, rowY, SMALL_BUTTON_WIDTH) {
-                SackTrackerConfig.toggleHidden(item)
+                CollectionTrackerConfig.toggleHidden(item)
                 refresh(if (hidden) "$item is shown on the HUD" else "$item is hidden on the HUD")
             })
             if (group != null) {
@@ -144,14 +145,15 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
 
         // Bottom bar
         var x = left
-        for ((text, action) in listOf(
-            (if (SackTrackerConfig.hudEnabled) "HUD: On" else "HUD: Off") to ::toggleHud,
-            "Move HUD" to { minecraft.gui.setScreen(SackHudPositionScreen(this)) },
-            (if (confirmReset) "Confirm reset" else if (group != null) "Reset group" else "Reset data") to ::reset,
-            "Done" to ::onClose,
+        for ((label, width, action) in listOf(
+            Triple(if (CollectionTrackerConfig.hudEnabled) "HUD: On" else "HUD: Off", 58, ::toggleHud),
+            Triple("Move HUD", 58) { minecraft.gui.setScreen(CollectionHudPositionScreen(this)) },
+            Triple(if (CollectionTrackerConfig.trackInventory) "Inventory: On" else "Inventory: Off", 82, ::toggleInventory),
+            Triple(if (confirmReset) "Confirm reset" else if (group != null) "Reset group" else "Reset data", 76, ::reset),
+            Triple("Done", 50, ::onClose),
         )) {
-            addRenderableWidget(button(text, x, bottomY, BOTTOM_BUTTON_WIDTH, action))
-            x += BOTTOM_BUTTON_WIDTH + 4
+            addRenderableWidget(button(label, x, bottomY, width, action))
+            x += width + 4
         }
     }
 
@@ -163,10 +165,10 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
      * typed text come first. So typing "ench" lists "Enchanted ..." items at the top.
      */
     private fun listRows(): List<ListItem> {
-        val group = SackTrackerConfig.activeGroup()
+        val group = CollectionTrackerConfig.activeGroup()
         val groupItems = group?.items.orEmpty()
         val names = sortedSetOf(String.CASE_INSENSITIVE_ORDER).apply {
-            addAll(SackTrackerConfig.items.keys)
+            addAll(CollectionTrackerConfig.items.keys)
             addAll(groupItems)
         }
         val search = searchText()
@@ -186,14 +188,14 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
     private fun searchText(): String? = itemText.trim().takeIf { it.isNotEmpty() && group != null }
 
     private fun listItem(name: String): ListItem {
-        val group = SackTrackerConfig.activeGroup()
-        val groupName = SackTrackerConfig.activeGroup
+        val group = CollectionTrackerConfig.activeGroup()
+        val groupName = CollectionTrackerConfig.activeGroup
         if (group != null && groupName != null && name in group.items) {
             // Time since the item was added to the group, so items added later still get a fair rate.
-            val millis = SackTrackerSystem.groupItemMillis(groupName, group, name)
+            val millis = CollectionTrackerSystem.groupItemMillis(groupName, group, name)
             return ListItem(name, group.countOf(name), millis, inGroup = true)
         }
-        return ListItem(name, SackTrackerConfig.countOf(name), SackTrackerSystem.allItemsMillis(), inGroup = false)
+        return ListItem(name, CollectionTrackerConfig.countOf(name), CollectionTrackerSystem.allItemsMillis(), inGroup = false)
     }
 
     /** Filters the list as you type, keeping the cursor in the box. */
@@ -210,35 +212,41 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
         graphics.centeredText(font, title, width / 2, TOP, WHITE)
 
         // Totals for the shown group (its own data), or for all items.
-        val name = SackTrackerConfig.activeGroup
-        val group = SackTrackerConfig.activeGroup()
+        val name = CollectionTrackerConfig.activeGroup
+        val group = CollectionTrackerConfig.activeGroup()
         val (label, total, millis, rate) = if (group != null && name != null) {
             Totals(
-                "Group total", group.counts.values.sum(), SackTrackerSystem.groupMillis(name, group),
-                SackTrackerSystem.groupPerHour(name, group),
+                "Group total", group.counts.values.sum(), CollectionTrackerSystem.groupMillis(name, group),
+                CollectionTrackerSystem.groupPerHour(name, group),
             )
         } else {
-            val millis = SackTrackerSystem.allItemsMillis()
-            val total = SackTrackerConfig.totalItems
-            Totals("All items", total, millis, SackTrackerSystem.perHour(total, millis))
+            val millis = CollectionTrackerSystem.allItemsMillis()
+            val total = CollectionTrackerConfig.totalItems
+            Totals("All items", total, millis, CollectionTrackerSystem.perHour(total, millis))
         }
-        val time = SackTrackerSystem.formatDuration(millis)
+        val time = CollectionTrackerSystem.formatDuration(millis)
         graphics.centeredText(
             font,
-            "$label: ${SackTrackerSystem.formatNumber(total)} (${SackTrackerSystem.formatPerHour(rate)}) - $time of data",
+            "$label: ${CollectionTrackerSystem.formatNumber(total)} (${CollectionTrackerSystem.formatPerHour(rate)}) - $time of data",
             width / 2, TOP + 12, GOLD,
         )
+        val coins = if (group != null && name != null) {
+            CollectionTrackerSystem.groupCoinText(name, group)
+        } else {
+            CollectionTrackerSystem.allItemsCoinText()
+        }
+        graphics.centeredText(font, "$coins - estimate", width / 2, TOP + 23, YELLOW)
         val here = listOfNotNull(SkyblockLocation.area(), SkyblockLocation.island()).joinToString(", ")
-        graphics.centeredText(font, "You are in: ${here.ifEmpty { "unknown" }}", width / 2, TOP + 23, GRAY)
+        graphics.centeredText(font, "You are in: ${here.ifEmpty { "unknown" }}", width / 2, TOP + 34, GRAY)
 
         // e.g. "Group: fig (Galatea)" when the group is set to an area or island.
-        val location = SackTrackerConfig.activeGroup()?.location?.let { " ($it)" }.orEmpty()
+        val location = CollectionTrackerConfig.activeGroup()?.location?.let { " ($it)" }.orEmpty()
         val groupName = group?.let { "Group: $it$location" } ?: ALL_ITEMS
         graphics.centeredText(font, groupName, left + 125, groupRowY + TEXT_OFFSET_Y, YELLOW)
 
         if (shownRows.isEmpty()) {
             val empty = searchText()?.let { "No items match '$it'. Click Add to group to add it anyway." }
-                ?: "No sack items yet. Collect items that go into your sacks."
+                ?: "No items collected yet. Collect items that go into your sacks or inventory."
             graphics.centeredText(font, empty, width / 2, listTop + TEXT_OFFSET_Y, GRAY)
         }
         for ((i, row) in shownRows.withIndex()) {
@@ -249,8 +257,8 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
                 else -> WHITE
             }
             graphics.text(font, font.plainSubstrByWidth(row.data.item, NAME_COLUMN_WIDTH), left, row.y + TEXT_OFFSET_Y, nameColor)
-            graphics.text(font, SackTrackerSystem.formatNumber(row.data.count), left + COUNT_COLUMN_X, row.y + TEXT_OFFSET_Y, WHITE)
-            graphics.text(font, SackTrackerSystem.formatRate(row.data.count, row.data.millis), left + RATE_COLUMN_X, row.y + TEXT_OFFSET_Y, GOLD)
+            graphics.text(font, CollectionTrackerSystem.formatNumber(row.data.count), left + COUNT_COLUMN_X, row.y + TEXT_OFFSET_Y, WHITE)
+            graphics.text(font, CollectionTrackerSystem.formatRate(row.data.count, row.data.millis), left + RATE_COLUMN_X, row.y + TEXT_OFFSET_Y, GOLD)
         }
 
         val message = status ?: if (totalRows > shownRows.size) {
@@ -271,10 +279,10 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
 
     /** Switches between "All items" and each group. The HUD shows the chosen one. */
     private fun cycleGroup(direction: Int) {
-        val options = listOf<String?>(null) + SackTrackerConfig.groups.keys
+        val options = listOf<String?>(null) + CollectionTrackerConfig.groups.keys
         val index = options.indexOf(group)
-        SackTrackerConfig.activeGroup = options[(index + direction).mod(options.size)]
-        SackTrackerConfig.save()
+        CollectionTrackerConfig.activeGroup = options[(index + direction).mod(options.size)]
+        CollectionTrackerConfig.save()
         scroll = 0
         refresh(null)
     }
@@ -283,10 +291,10 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
         val name = newGroupText.trim().lowercase()
         when {
             name.isEmpty() -> refresh("Type a group name first")
-            !SackTrackerConfig.createGroup(name) -> refresh("'$name' already exists")
+            !CollectionTrackerConfig.createGroup(name) -> refresh("'$name' already exists")
             else -> {
-                SackTrackerConfig.activeGroup = name
-                SackTrackerConfig.save()
+                CollectionTrackerConfig.activeGroup = name
+                CollectionTrackerConfig.save()
                 newGroupText = ""
                 scroll = 0
                 refresh("Created '$name'. Add items with + Group or by typing a name.")
@@ -296,7 +304,7 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
 
     private fun deleteGroup() {
         val name = group ?: return
-        SackTrackerConfig.deleteGroup(name)
+        CollectionTrackerConfig.deleteGroup(name)
         refresh("Deleted '$name'")
     }
 
@@ -307,8 +315,8 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
             return
         }
         // Use the name as Hypixel writes it, if the item has been collected before.
-        val name = SackTrackerConfig.items.keys.firstOrNull { it.equals(item, ignoreCase = true) } ?: item
-        if (SackTrackerConfig.activeGroup()?.items?.contains(name) == true) {
+        val name = CollectionTrackerConfig.items.keys.firstOrNull { it.equals(item, ignoreCase = true) } ?: item
+        if (CollectionTrackerConfig.activeGroup()?.items?.contains(name) == true) {
             refresh("$name is already in the group")
             return
         }
@@ -318,45 +326,59 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
 
     private fun toggleInGroup(item: String) {
         val name = group ?: return
-        val added = SackTrackerConfig.toggleInGroup(name, item)
+        val added = CollectionTrackerConfig.toggleInGroup(name, item)
         refresh(if (added) "Added $item to '$name'" else "Removed $item from '$name'")
     }
 
     /** Sets the shown group's area / island. An empty name removes it. */
     private fun setLocation(location: String) {
         val name = group ?: return
-        val sackGroup = SackTrackerConfig.activeGroup() ?: return
-        sackGroup.location = location.trim().ifEmpty { null }
-        SackTrackerConfig.save()
+        val collectionGroup = CollectionTrackerConfig.activeGroup() ?: return
+        collectionGroup.location = location.trim().ifEmpty { null }
+        CollectionTrackerConfig.save()
         locationText = ""
         refresh(
-            sackGroup.location?.let { "'$name' is shown when you are in $it" }
+            collectionGroup.location?.let { "'$name' is shown when you are in $it" }
                 ?: "'$name' is no longer tied to an area",
         )
     }
 
+    /** Switches the coin estimate between bazaar insta-sell, bazaar sell offer and NPC price. */
+    private fun cyclePrice() {
+        CollectionTrackerConfig.priceMode = CollectionTrackerConfig.priceMode.next()
+        CollectionTrackerConfig.save()
+        refresh("Coin estimate uses: ${CollectionTrackerConfig.priceMode.label}")
+    }
+
+    /** Turns counting items that come into the inventory (not only sacks) on or off. */
+    private fun toggleInventory() {
+        CollectionTrackerConfig.trackInventory = !CollectionTrackerConfig.trackInventory
+        CollectionTrackerConfig.save()
+        refresh(if (CollectionTrackerConfig.trackInventory) "Items coming into your inventory are tracked too" else "Only sack items are tracked")
+    }
+
     private fun toggleHud() {
-        SackTrackerConfig.hudEnabled = !SackTrackerConfig.hudEnabled
-        SackTrackerConfig.save()
+        CollectionTrackerConfig.hudEnabled = !CollectionTrackerConfig.hudEnabled
+        CollectionTrackerConfig.save()
         refresh(null)
     }
 
     /** Resets the shown group's data, or the "All items" data if no group is shown. */
     private fun reset() {
         val name = group
-        val sackGroup = SackTrackerConfig.activeGroup()
+        val collectionGroup = CollectionTrackerConfig.activeGroup()
         when {
-            !confirmReset && sackGroup != null ->
+            !confirmReset && collectionGroup != null ->
                 refresh("Click again to clear the counts and time of '$name'", pendingReset = true)
             !confirmReset ->
                 refresh("Click again to clear the All items counts and time", pendingReset = true)
-            sackGroup != null -> {
-                sackGroup.reset()
-                SackTrackerConfig.save()
+            collectionGroup != null -> {
+                collectionGroup.reset()
+                CollectionTrackerConfig.save()
                 refresh("Reset '$name'. Its items are kept.")
             }
             else -> {
-                SackTrackerConfig.reset()
+                CollectionTrackerConfig.reset()
                 scroll = 0
                 refresh("All items data reset. Groups and hidden items are kept.")
             }
