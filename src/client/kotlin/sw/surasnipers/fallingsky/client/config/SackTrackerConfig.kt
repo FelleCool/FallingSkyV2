@@ -1,0 +1,244 @@
+package sw.surasnipers.fallingsky.client.config
+
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import net.fabricmc.loader.api.FabricLoader
+import org.slf4j.LoggerFactory
+import java.io.IOException
+import java.nio.file.Files
+
+/**
+ * A saved group of items. It has its own counts and its own collecting time, so its per-hour numbers
+ * only cover the time you spent getting this group's items, not time spent farming something else.
+ */
+class SackGroup {
+    /** Item names in the group. Upper/lower case is ignored, so typed names match Hypixel's. */
+    val items: MutableSet<String> = sortedSetOf(String.CASE_INSENSITIVE_ORDER)
+
+    /** How many of each item came in since it was added to this group. */
+    val counts: MutableMap<String, Long> = sortedMapOf(String.CASE_INSENSITIVE_ORDER)
+
+    /** Time spent collecting this group's items, in milliseconds. */
+    var trackedMillis: Long = 0
+
+    /**
+     * Collecting time per item, counted from when the item was added to the group. An item added later
+     * has less time than the group, so its per-hour number isn't spread over time from before it was added.
+     */
+    val itemMillis: MutableMap<String, Long> = sortedMapOf(String.CASE_INSENSITIVE_ORDER)
+
+    /**
+     * Area or island this group is for, e.g. "Village" or "Hub". When you go there, the HUD switches to this
+     * group. Matches the sidebar area (`⏣ Village`) or the tab list island (`Area: Hub`). `null` means none.
+     */
+    var location: String? = null
+
+    fun countOf(item: String): Long = counts[item] ?: 0
+
+    fun itemMillisOf(item: String): Long = itemMillis[item] ?: 0
+
+    /** Adds collecting time to the group and to every item in it. */
+    fun addTime(millis: Long) {
+        trackedMillis += millis
+        for (item in items) itemMillis.merge(item, millis, Long::plus)
+    }
+
+    /** Clears the counts and time, keeps the items. */
+    fun reset() {
+        counts.clear()
+        itemMillis.clear()
+        trackedMillis = 0
+    }
+}
+
+/**
+ * Items the sack tracker has seen go into sacks, how long it has been tracking, item groups,
+ * hidden items and where the HUD is.
+ *
+ * Saved to `config/fallingsky/sack_tracker.json` so the per-hour numbers keep improving across game sessions.
+ */
+object SackTrackerConfig {
+    private val LOGGER = LoggerFactory.getLogger("fallingsky")
+    private val GSON = GsonBuilder().setPrettyPrinting().create()
+    private val FILE = FabricLoader.getInstance().configDir.resolve("fallingsky").resolve("sack_tracker.json")
+
+    const val DEFAULT_HUD_X = 0.01f
+    const val DEFAULT_HUD_Y = 0.3f
+    const val DEFAULT_HUD_SCALE = 1f
+    private const val MIN_HUD_SCALE = 0.5f
+    private const val MAX_HUD_SCALE = 4f
+
+    /** How many of each item went into sacks, by item name (e.g. "Enchanted Bone"). */
+    val items: MutableMap<String, Long> = HashMap()
+
+    /**
+     * All items added, from the "+1,234 items" part of the message. Can be higher than the sum of [items],
+     * because Hypixel only lists the first few items and writes "and N other items" for the rest.
+     */
+    var totalItems: Long = 0
+
+    /** Time spent collecting items, in milliseconds. Used to work out the per-hour numbers. */
+    var trackedMillis: Long = 0
+
+    /** Whether the on-screen list (HUD) is shown. */
+    var hudEnabled: Boolean = true
+
+    /** Items never shown on the HUD. */
+    val hiddenItems: MutableSet<String> = sortedSetOf(String.CASE_INSENSITIVE_ORDER)
+
+    /** Saved item groups, by lowercase group name. */
+    val groups: MutableMap<String, SackGroup> = sortedMapOf()
+
+    /** The group shown on the HUD. `null` means show all items. */
+    var activeGroup: String? = null
+
+    /** Top-left corner of the HUD, as a fraction of the screen width / height. */
+    var hudX: Float = DEFAULT_HUD_X
+        set(value) {
+            field = value.coerceIn(0f, 1f)
+        }
+    var hudY: Float = DEFAULT_HUD_Y
+        set(value) {
+            field = value.coerceIn(0f, 1f)
+        }
+
+    /** Size of the HUD text; 1 is normal size. */
+    var hudScale: Float = DEFAULT_HUD_SCALE
+        set(value) {
+            field = value.coerceIn(MIN_HUD_SCALE, MAX_HUD_SCALE)
+        }
+
+    /** How many of [item] were collected. Ignores upper/lower case, so typed names match. */
+    fun countOf(item: String): Long =
+        items[item] ?: items.entries.firstOrNull { it.key.equals(item, ignoreCase = true) }?.value ?: 0
+
+    /** The active group, or `null` if no group is active. */
+    fun activeGroup(): SackGroup? = activeGroup?.let { groups[it] }
+
+    /** Creates an empty group. Returns false if it already exists. Saves. */
+    fun createGroup(name: String): Boolean {
+        val key = name.lowercase()
+        if (key in groups) return false
+        groups[key] = SackGroup()
+        save()
+        return true
+    }
+
+    /** Deletes a group (and turns it off if it was active). Saves. */
+    fun deleteGroup(name: String) {
+        val key = name.lowercase()
+        groups.remove(key)
+        if (activeGroup == key) activeGroup = null
+        save()
+    }
+
+    /**
+     * Adds [item] to a group, or removes it (and its count) if it is already there.
+     * Returns true if it is now in the group. Saves.
+     */
+    fun toggleInGroup(group: String, item: String): Boolean {
+        val sackGroup = groups[group.lowercase()] ?: return false
+        val added = sackGroup.items.add(item)
+        if (added) {
+            // Starts from zero, so its per-hour only covers time from now on.
+            sackGroup.itemMillis[item] = 0
+        } else {
+            sackGroup.items.remove(item)
+            sackGroup.counts.remove(item)
+            sackGroup.itemMillis.remove(item)
+        }
+        save()
+        return added
+    }
+
+    /** Hides [item] on the HUD, or shows it again. Saves. */
+    fun toggleHidden(item: String) {
+        if (!hiddenItems.add(item)) hiddenItems.remove(item)
+        save()
+    }
+
+    /** Clears the "All items" counts and time. Groups (and their data), hidden items and the HUD position are kept. Saves. */
+    fun reset() {
+        items.clear()
+        totalItems = 0
+        trackedMillis = 0
+        save()
+    }
+
+    fun load() {
+        if (!Files.exists(FILE)) return
+        try {
+            val root = Files.newBufferedReader(FILE).use { JsonParser.parseReader(it) }.asJsonObject
+            items.clear()
+            root.getAsJsonObject("items")?.entrySet()?.forEach { (name, count) -> items[name] = count.asLong }
+            totalItems = root.get("totalItems")?.asLong ?: items.values.sum()
+            trackedMillis = root.get("trackedMillis")?.asLong ?: 0
+            hudEnabled = root.get("hudEnabled")?.asBoolean ?: true
+            hiddenItems.clear()
+            root.getAsJsonArray("hiddenItems")?.forEach { hiddenItems += it.asString }
+            groups.clear()
+            root.getAsJsonObject("groups")?.entrySet()?.forEach { (name, json) ->
+                groups[name.lowercase()] = parseGroup(json)
+            }
+            activeGroup = root.get("activeGroup")?.takeUnless { it.isJsonNull }?.asString?.takeIf { it in groups }
+            hudX = root.get("hudX")?.asFloat ?: DEFAULT_HUD_X
+            hudY = root.get("hudY")?.asFloat ?: DEFAULT_HUD_Y
+            hudScale = root.get("hudScale")?.asFloat ?: DEFAULT_HUD_SCALE
+        } catch (e: IOException) {
+            LOGGER.error("Could not read {}", FILE, e)
+        } catch (e: RuntimeException) {
+            // JsonParseException, or IllegalStateException / ClassCastException from a file with the wrong shape.
+            LOGGER.error("Could not parse {}", FILE, e)
+        }
+    }
+
+    /** Groups are objects; a plain array of item names is from an older save, before groups had their own data. */
+    private fun parseGroup(json: JsonElement): SackGroup {
+        val group = SackGroup()
+        if (json.isJsonArray) {
+            json.asJsonArray.forEach { group.items += it.asString }
+            return group
+        }
+        val obj = json.asJsonObject
+        obj.getAsJsonArray("items")?.forEach { group.items += it.asString }
+        obj.getAsJsonObject("counts")?.entrySet()?.forEach { (item, count) -> group.counts[item] = count.asLong }
+        group.trackedMillis = obj.get("trackedMillis")?.asLong ?: 0
+        obj.getAsJsonObject("itemMillis")?.entrySet()?.forEach { (item, millis) -> group.itemMillis[item] = millis.asLong }
+        group.location = obj.get("location")?.takeUnless { it.isJsonNull }?.asString?.ifBlank { null }
+        // Saves from before per-item time: the best guess is the group's time.
+        for (item in group.items) group.itemMillis.putIfAbsent(item, group.trackedMillis)
+        return group
+    }
+
+    private fun groupToJson(group: SackGroup): JsonObject {
+        val obj = JsonObject()
+        obj.add("items", GSON.toJsonTree(group.items))
+        obj.add("counts", GSON.toJsonTree(group.counts))
+        obj.addProperty("trackedMillis", group.trackedMillis)
+        obj.add("itemMillis", GSON.toJsonTree(group.itemMillis))
+        group.location?.let { obj.addProperty("location", it) }
+        return obj
+    }
+
+    fun save() {
+        val root = JsonObject()
+        root.add("items", GSON.toJsonTree(items))
+        root.addProperty("totalItems", totalItems)
+        root.addProperty("trackedMillis", trackedMillis)
+        root.addProperty("hudEnabled", hudEnabled)
+        root.add("hiddenItems", GSON.toJsonTree(hiddenItems))
+        root.add("groups", JsonObject().apply { groups.forEach { (name, group) -> add(name, groupToJson(group)) } })
+        activeGroup?.let { root.addProperty("activeGroup", it) }
+        root.addProperty("hudX", hudX)
+        root.addProperty("hudY", hudY)
+        root.addProperty("hudScale", hudScale)
+        try {
+            Files.createDirectories(FILE.parent)
+            Files.newBufferedWriter(FILE).use { GSON.toJson(root, it) }
+        } catch (e: IOException) {
+            LOGGER.error("Could not write {}", FILE, e)
+        }
+    }
+}

@@ -15,7 +15,7 @@ public abstract class EntityRendererMixin {
     @Inject(method = "getBlockLightLevel", at = @At("RETURN"), cancellable = true)
     public <T extends Entity> void getLight(T entity, BlockPos pos, CallbackInfoReturnable<Integer> cir) {
         if (GlowSystem.INSTANCE.shouldGlow(entity)) {
-            cir.setReturnValue(15);
+            cir.setReturnValue(GlowSystem.GLOW_LIGHT_LEVEL);
         }
     }
 }
