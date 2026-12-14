@@ -14,6 +14,8 @@ import sw.surasnipers.fallingsky.client.utils.ChatUtils
  * `/sk sacks`              - open the sack tracker screen (groups, hiding items, reset).
  * `/sk sacks hud`          - show or hide the sack tracker HUD.
  * `/sk sacks move`         - move and resize the HUD.
+ * `/sk sacks inventory`    - also count items that come into the inventory (on / off).
+ * `/sk sacks price`      - switch the coin estimate between insta-sell, sell offer and NPC price.
  * `/sk sacks group <name>` - show a saved group on the HUD.
  * `/sk sacks group all`    - show all items on the HUD.
  */
@@ -32,6 +34,20 @@ object SackTrackerCommand {
                     SackTrackerConfig.hudEnabled = !SackTrackerConfig.hudEnabled
                     SackTrackerConfig.save()
                     ChatUtils.send(if (SackTrackerConfig.hudEnabled) "Sack tracker HUD shown" else "Sack tracker HUD hidden")
+                    Command.SINGLE_SUCCESS
+                })
+                .then(ClientCommands.literal("price").executes {
+                    SackTrackerConfig.priceMode = SackTrackerConfig.priceMode.next()
+                    SackTrackerConfig.save()
+                    ChatUtils.send("Sack tracker coin estimate uses: ${SackTrackerConfig.priceMode.label}")
+                    Command.SINGLE_SUCCESS
+                })
+                .then(ClientCommands.literal("inventory").executes {
+                    SackTrackerConfig.trackInventory = !SackTrackerConfig.trackInventory
+                    SackTrackerConfig.save()
+                    ChatUtils.send(
+                        if (SackTrackerConfig.trackInventory) "Sack tracker counts inventory items too" else "Sack tracker counts only sack items",
+                    )
                     Command.SINGLE_SUCCESS
                 })
                 .then(ClientCommands.literal("move").executes {

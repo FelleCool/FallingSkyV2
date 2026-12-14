@@ -47,12 +47,9 @@ object SackTrackerSystem {
     private const val ADDED_PREFIX = "Added"
     private const val DEFAULT_WINDOW_MILLIS = 30_000L
 
-    /** A longer gap between messages than this is a break, and is not counted as collecting time. */
-    private const val BREAK_MILLIS = 3 * 60_000L
-
     /**
      * How long the timer keeps ticking after the last message. Hypixel sends a message every 5-30 seconds
-     * while items come in, so a longer silence means you stopped collecting.
+     * while items come in, so a longer silence means you stopped collecting, and that gap isn't counted.
      */
     private const val LIVE_MILLIS = 30_000L
 
@@ -67,6 +64,7 @@ object SackTrackerSystem {
     private const val GOLD = 0xFFFFAA00.toInt()
     private const val WHITE = 0xFFFFFFFF.toInt()
     private const val GRAY = 0xFFAAAAAA.toInt()
+    private const val COIN_COLOR = 0xFFFFFF55.toInt()
 
     /** Key in [lastMessageAt] for the "All items" data. Can't clash with a group, since group names are never empty. */
     private const val ALL_ITEMS_KEY = ""
@@ -87,6 +85,7 @@ object SackTrackerSystem {
      * changes, so picking another group by hand sticks until you move somewhere else.
      */
     fun tick() {
+        SkyblockPrices.tick()
         if (--ticksUntilLocationCheck > 0) return
         ticksUntilLocationCheck = LOCATION_CHECK_TICKS
         val area = SkyblockLocation.area()
@@ -129,42 +128,59 @@ object SackTrackerSystem {
             (match.groups["item"]!!.value.trim() to count).takeIf { count > 0 }
         }.toList()
 
-        val now = System.currentTimeMillis()
         val window = WINDOW_PATTERN.find(text)?.groups?.get("seconds")?.value?.toLongOrNull()?.times(1000)
             ?: DEFAULT_WINDOW_MILLIS
+        recordGains(gained, total, window)
+    }
 
+    /**
+     * Adds items gained (from a sack message, or that came into the inventory) to the totals and groups.
+     * [total] is the number of items for "All items"; [window] is how long the gains took to come in.
+     */
+    fun recordGains(gained: List<Pair<String, Long>>, total: Long, window: Long) {
+        if (gained.isEmpty() && total == 0L) return
+        val now = System.currentTimeMillis()
         for ((item, count) in gained) SackTrackerConfig.items.merge(item, count, Long::plus)
         SackTrackerConfig.totalItems += total
         SackTrackerConfig.trackedMillis += collectingTime(ALL_ITEMS_KEY, now, window)
 
-        // Each group only counts its own items, and only counts time while its items are coming in.
+        // A group is left alone unless one of its items came in: its counts, time and per-hour don't change.
+        // Inside a group, an item only gets time when it came in itself.
         for ((name, group) in SackTrackerConfig.groups) {
             val ours = gained.filter { it.first in group.items }
             if (ours.isEmpty()) continue
-            for ((item, count) in ours) group.counts.merge(item, count, Long::plus)
-            group.addTime(collectingTime(name, now, window))
+            group.trackedMillis += collectingTime(name, now, window)
+            for ((item, count) in ours) {
+                group.counts.merge(item, count, Long::plus)
+                group.addItemTime(item, collectingTime(itemKey(name, item), now, window))
+            }
         }
         SackTrackerConfig.save()
     }
 
+    /** Key in [lastMessageAt] for one item of a group. */
+    private fun itemKey(group: String, item: String) = "$group\u0000${item.lowercase()}"
+
     /**
-     * How much collecting time a message adds for [key] (a group name, or [ALL_ITEMS_KEY]): the time since
-     * that key's last message. After a break (or the first message), the time the message says it covers,
-     * e.g. "(Last 30s.)", but at least [LIVE_MILLIS] so the live timer never goes backwards.
+     * How much collecting time a message adds for [key] (a group name, an [itemKey] or [ALL_ITEMS_KEY]).
+     * If the last message for it came at most [LIVE_MILLIS] ago, you were collecting it the whole time
+     * in between. Otherwise there was a gap where none of it came in, which isn't counted: only the time
+     * this message says it covers, e.g. "(Last 8s.)".
      */
     private fun collectingTime(key: String, now: Long, window: Long): Long {
         val last = lastMessageAt.put(key, now)
-        return if (last != null && now - last <= BREAK_MILLIS) now - last else maxOf(window, LIVE_MILLIS)
+        return if (last != null && now - last <= LIVE_MILLIS) now - last else minOf(window, LIVE_MILLIS)
     }
 
     /**
      * Time since [key]'s last message that isn't saved yet, so the timer keeps ticking between messages.
-     * Stops at [LIVE_MILLIS]: if no items come in for that long, the timer pauses. If items come in again
-     * before a break, the paused time is added then.
+     * If nothing comes in for [LIVE_MILLIS], the timer is paused and that time is dropped again, since
+     * nothing was collected during it.
      */
     private fun pendingMillis(key: String): Long {
         val last = lastMessageAt[key] ?: return 0
-        return (System.currentTimeMillis() - last).coerceIn(0, LIVE_MILLIS)
+        val since = System.currentTimeMillis() - last
+        return if (since in 0..LIVE_MILLIS) since else 0
     }
 
     /** True if no items for [key] came in for a while (or none yet this session): the timer isn't running. */
@@ -179,14 +195,43 @@ object SackTrackerSystem {
     /** A group's collecting time, ticking live. */
     fun groupMillis(name: String, group: SackGroup): Long = group.trackedMillis + pendingMillis(name)
 
-    /** An item's collecting time in a group, from when it was added to the group, ticking live. */
+    /** How long an item of a group was actually coming in, ticking live. */
     fun groupItemMillis(name: String, group: SackGroup, item: String): Long =
-        group.itemMillisOf(item) + pendingMillis(name)
+        group.itemMillisOf(item) + pendingMillis(itemKey(name, item))
 
-    /** Sum of the per-hour of every item in a group, each over its own time. `null` if none has enough data. */
+    /** The group's [items] per hour of collecting the group. `null` if there isn't enough data yet. */
     fun groupPerHour(name: String, group: SackGroup, items: Collection<String> = group.items): Long? =
-        items.mapNotNull { perHour(group.countOf(it), groupItemMillis(name, group, it)) }
-            .takeIf { it.isNotEmpty() }?.sum()
+        perHour(items.sumOf { group.countOf(it) }, groupMillis(name, group))
+
+    /** Coins [counts] (item name to count) are worth at the chosen price. Items without a price count as 0. */
+    fun coinValue(counts: Iterable<Pair<String, Long>>): Long {
+        val mode = SackTrackerConfig.priceMode
+        return counts.sumOf { (item, count) -> count * (SkyblockPrices.priceOf(item, mode) ?: 0.0) }.toLong()
+    }
+
+    /** The coin estimate line, e.g. "Coins: 1.2M (350.5k/h, insta-sell)". */
+    fun coinText(value: Long, millis: Long): String {
+        val mode = SackTrackerConfig.priceMode.shortLabel
+        if (!SkyblockPrices.isLoaded) return "Coins: loading prices..."
+        val rate = perHour(value, millis)?.let { "${formatCoins(it)}/h" } ?: "--/h"
+        return "Coins: ${formatCoins(value)} ($rate, $mode)"
+    }
+
+    /** Coins of a group's [items], and its coin estimate line. */
+    fun groupCoinText(name: String, group: SackGroup, items: Collection<String> = group.items): String =
+        coinText(coinValue(items.map { it to group.countOf(it) }), groupMillis(name, group))
+
+    /** Coin estimate line for all items. */
+    fun allItemsCoinText(): String =
+        coinText(coinValue(SackTrackerConfig.items.entries.map { it.key to it.value }), allItemsMillis())
+
+    /** e.g. "950", "12.3k", "1.25M", "2.10B". */
+    fun formatCoins(coins: Long): String = when {
+        coins >= 1_000_000_000 -> String.format(Locale.US, "%.2fB", coins / 1e9)
+        coins >= 1_000_000 -> String.format(Locale.US, "%.2fM", coins / 1e6)
+        coins >= 1_000 -> String.format(Locale.US, "%.1fk", coins / 1e3)
+        else -> coins.toString()
+    }
 
     private fun String.toNumber(): Long = replace(",", "").replace("+", "").toLong()
 
@@ -247,12 +292,13 @@ object SackTrackerSystem {
         val lines = ArrayList<HudLine>()
 
         if (name != null && group != null) {
-            // The group's own counts and time. Each item's per-hour uses the time since it was added to the group.
+            // The group's own counts and time. Each item's per-hour uses only the time that item was coming in.
             val shown = group.items.filter { it !in hidden }.sortedByDescending { group.countOf(it) }
             lines += HudLine("Sack Tracker: $name (${timerText(groupMillis(name, group), name)})", GOLD)
             val groupTotal = shown.sumOf { group.countOf(it) }
             val totalRate = formatPerHour(groupPerHour(name, group, shown))
             lines += HudLine("Group total: ${formatNumber(groupTotal)} ($totalRate)", WHITE)
+            lines += HudLine(groupCoinText(name, group, shown), COIN_COLOR)
             if (shown.isEmpty()) lines += HudLine("No items in this group (/sk sacks)", GRAY)
             shown.mapTo(lines) { itemLine(it, group.countOf(it), groupItemMillis(name, group, it)) }
         } else {
@@ -261,6 +307,7 @@ object SackTrackerSystem {
             val millis = allItemsMillis()
             lines += HudLine("Sack Tracker (${timerText(millis, ALL_ITEMS_KEY)})", GOLD)
             lines += HudLine("All items: ${formatNumber(total)} (${formatRate(total, millis)})", WHITE)
+            lines += HudLine(allItemsCoinText(), COIN_COLOR)
             sortedItems().filter { it.first !in hidden }.take(HUD_MAX_ITEMS)
                 .mapTo(lines) { (item, count) -> itemLine(item, count, millis) }
         }

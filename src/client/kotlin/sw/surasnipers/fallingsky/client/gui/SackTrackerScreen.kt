@@ -16,6 +16,7 @@ import sw.surasnipers.fallingsky.client.systems.SkyblockLocation
  * - Create / delete groups, and add items to the shown group (from the list, or by typing a name).
  * - Hide items you don't want on the HUD.
  * - Move the HUD, turn it on / off, reset the data.
+ * - Pick which price the coin estimate uses (bazaar insta-sell, bazaar sell offer or NPC).
  */
 class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
 
@@ -33,7 +34,6 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
         const val COUNT_COLUMN_X = 125
         const val RATE_COLUMN_X = 185
         const val SMALL_BUTTON_WIDTH = 45
-        const val BOTTOM_BUTTON_WIDTH = 82
         const val WHITE = 0xFFFFFFFF.toInt()
         const val GRAY = 0xFFAAAAAA.toInt()
         const val DARK_GRAY = 0xFF666666.toInt()
@@ -86,7 +86,7 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
         shownRows.clear()
         itemBox = null
         left = width / 2 - PANEL_WIDTH / 2
-        var y = TOP + 36
+        var y = TOP + 47
 
         // Group selector: < name >  [Delete]
         groupRowY = y
@@ -96,9 +96,10 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
         addRenderableWidget(button("Delete group", left + 255, y, 85) { deleteGroup() }).active = group != null
         y += ROW_SPACING
 
-        // New group
-        textBox(left, y, 250, "New group name", newGroupText) { newGroupText = it }
-        addRenderableWidget(button("Create group", left + 255, y, 85) { createGroup() })
+        // New group, and which price the coin estimate uses
+        textBox(left, y, 140, "New group name", newGroupText) { newGroupText = it }
+        addRenderableWidget(button("Create", left + 143, y, 60) { createGroup() })
+        addRenderableWidget(button("Price: ${SackTrackerConfig.priceMode.shortLabel}", left + 210, y, 130) { cyclePrice() })
         y += ROW_SPACING
 
         // Add an item to the group by name, e.g. one you haven't collected yet
@@ -144,14 +145,15 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
 
         // Bottom bar
         var x = left
-        for ((text, action) in listOf(
-            (if (SackTrackerConfig.hudEnabled) "HUD: On" else "HUD: Off") to ::toggleHud,
-            "Move HUD" to { minecraft.gui.setScreen(SackHudPositionScreen(this)) },
-            (if (confirmReset) "Confirm reset" else if (group != null) "Reset group" else "Reset data") to ::reset,
-            "Done" to ::onClose,
+        for ((label, width, action) in listOf(
+            Triple(if (SackTrackerConfig.hudEnabled) "HUD: On" else "HUD: Off", 58, ::toggleHud),
+            Triple("Move HUD", 58) { minecraft.gui.setScreen(SackHudPositionScreen(this)) },
+            Triple(if (SackTrackerConfig.trackInventory) "Inventory: On" else "Inventory: Off", 82, ::toggleInventory),
+            Triple(if (confirmReset) "Confirm reset" else if (group != null) "Reset group" else "Reset data", 76, ::reset),
+            Triple("Done", 50, ::onClose),
         )) {
-            addRenderableWidget(button(text, x, bottomY, BOTTOM_BUTTON_WIDTH, action))
-            x += BOTTOM_BUTTON_WIDTH + 4
+            addRenderableWidget(button(label, x, bottomY, width, action))
+            x += width + 4
         }
     }
 
@@ -228,8 +230,14 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
             "$label: ${SackTrackerSystem.formatNumber(total)} (${SackTrackerSystem.formatPerHour(rate)}) - $time of data",
             width / 2, TOP + 12, GOLD,
         )
+        val coins = if (group != null && name != null) {
+            SackTrackerSystem.groupCoinText(name, group)
+        } else {
+            SackTrackerSystem.allItemsCoinText()
+        }
+        graphics.centeredText(font, "$coins - estimate", width / 2, TOP + 23, YELLOW)
         val here = listOfNotNull(SkyblockLocation.area(), SkyblockLocation.island()).joinToString(", ")
-        graphics.centeredText(font, "You are in: ${here.ifEmpty { "unknown" }}", width / 2, TOP + 23, GRAY)
+        graphics.centeredText(font, "You are in: ${here.ifEmpty { "unknown" }}", width / 2, TOP + 34, GRAY)
 
         // e.g. "Group: fig (Galatea)" when the group is set to an area or island.
         val location = SackTrackerConfig.activeGroup()?.location?.let { " ($it)" }.orEmpty()
@@ -333,6 +341,20 @@ class SackTrackerScreen : Screen(Component.literal("Sack Tracker")) {
             sackGroup.location?.let { "'$name' is shown when you are in $it" }
                 ?: "'$name' is no longer tied to an area",
         )
+    }
+
+    /** Switches the coin estimate between bazaar insta-sell, bazaar sell offer and NPC price. */
+    private fun cyclePrice() {
+        SackTrackerConfig.priceMode = SackTrackerConfig.priceMode.next()
+        SackTrackerConfig.save()
+        refresh("Coin estimate uses: ${SackTrackerConfig.priceMode.label}")
+    }
+
+    /** Turns counting items that come into the inventory (not only sacks) on or off. */
+    private fun toggleInventory() {
+        SackTrackerConfig.trackInventory = !SackTrackerConfig.trackInventory
+        SackTrackerConfig.save()
+        refresh(if (SackTrackerConfig.trackInventory) "Items coming into your inventory are tracked too" else "Only sack items are tracked")
     }
 
     private fun toggleHud() {

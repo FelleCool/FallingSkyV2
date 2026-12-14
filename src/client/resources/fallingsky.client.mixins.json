@@ -6,7 +6,9 @@
   "client": [
     "EntityRendererMixin",
     "EntityRendererOutlineMixin",
-    "EntityMixin"
+    "EntityMixin",
+    "LocalPlayerDropMixin",
+    "MultiPlayerGameModeMixin"
   ],
   "injectors": {
     "defaultRequire": 1

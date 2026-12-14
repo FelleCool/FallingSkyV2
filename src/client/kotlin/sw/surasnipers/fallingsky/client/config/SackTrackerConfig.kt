@@ -6,6 +6,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import net.fabricmc.loader.api.FabricLoader
 import org.slf4j.LoggerFactory
+import sw.surasnipers.fallingsky.client.systems.PriceMode
 import java.io.IOException
 import java.nio.file.Files
 
@@ -20,12 +21,12 @@ class SackGroup {
     /** How many of each item came in since it was added to this group. */
     val counts: MutableMap<String, Long> = sortedMapOf(String.CASE_INSENSITIVE_ORDER)
 
-    /** Time spent collecting this group's items, in milliseconds. */
+    /** Time spent collecting this group's items (any of them), in milliseconds. */
     var trackedMillis: Long = 0
 
     /**
-     * Collecting time per item, counted from when the item was added to the group. An item added later
-     * has less time than the group, so its per-hour number isn't spread over time from before it was added.
+     * Collecting time per item: only the time that item was actually coming in. Time spent collecting
+     * other items (in this group or not) doesn't count, so it doesn't drag the item's per-hour down.
      */
     val itemMillis: MutableMap<String, Long> = sortedMapOf(String.CASE_INSENSITIVE_ORDER)
 
@@ -39,10 +40,9 @@ class SackGroup {
 
     fun itemMillisOf(item: String): Long = itemMillis[item] ?: 0
 
-    /** Adds collecting time to the group and to every item in it. */
-    fun addTime(millis: Long) {
-        trackedMillis += millis
-        for (item in items) itemMillis.merge(item, millis, Long::plus)
+    /** Adds collecting time to one item. Only called for items that actually came in. */
+    fun addItemTime(item: String, millis: Long) {
+        itemMillis.merge(item, millis, Long::plus)
     }
 
     /** Clears the counts and time, keeps the items. */
@@ -90,6 +90,12 @@ object SackTrackerConfig {
 
     /** Saved item groups, by lowercase group name. */
     val groups: MutableMap<String, SackGroup> = sortedMapOf()
+
+    /** Whether items that come into the inventory (not only into sacks) are tracked too. */
+    var trackInventory: Boolean = true
+
+    /** Which price the coin estimate uses. */
+    var priceMode: PriceMode = PriceMode.INSTA_SELL
 
     /** The group shown on the HUD. `null` means show all items. */
     var activeGroup: String? = null
@@ -176,6 +182,7 @@ object SackTrackerConfig {
             totalItems = root.get("totalItems")?.asLong ?: items.values.sum()
             trackedMillis = root.get("trackedMillis")?.asLong ?: 0
             hudEnabled = root.get("hudEnabled")?.asBoolean ?: true
+            trackInventory = root.get("trackInventory")?.asBoolean ?: true
             hiddenItems.clear()
             root.getAsJsonArray("hiddenItems")?.forEach { hiddenItems += it.asString }
             groups.clear()
@@ -186,6 +193,8 @@ object SackTrackerConfig {
             hudX = root.get("hudX")?.asFloat ?: DEFAULT_HUD_X
             hudY = root.get("hudY")?.asFloat ?: DEFAULT_HUD_Y
             hudScale = root.get("hudScale")?.asFloat ?: DEFAULT_HUD_SCALE
+            priceMode = root.get("priceMode")?.asString
+                ?.let { name -> PriceMode.entries.firstOrNull { it.name == name } } ?: PriceMode.INSTA_SELL
         } catch (e: IOException) {
             LOGGER.error("Could not read {}", FILE, e)
         } catch (e: RuntimeException) {
@@ -228,12 +237,14 @@ object SackTrackerConfig {
         root.addProperty("totalItems", totalItems)
         root.addProperty("trackedMillis", trackedMillis)
         root.addProperty("hudEnabled", hudEnabled)
+        root.addProperty("trackInventory", trackInventory)
         root.add("hiddenItems", GSON.toJsonTree(hiddenItems))
         root.add("groups", JsonObject().apply { groups.forEach { (name, group) -> add(name, groupToJson(group)) } })
         activeGroup?.let { root.addProperty("activeGroup", it) }
         root.addProperty("hudX", hudX)
         root.addProperty("hudY", hudY)
         root.addProperty("hudScale", hudScale)
+        root.addProperty("priceMode", priceMode.name)
         try {
             Files.createDirectories(FILE.parent)
             Files.newBufferedWriter(FILE).use { GSON.toJson(root, it) }
