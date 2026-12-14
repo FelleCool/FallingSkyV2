@@ -119,6 +119,16 @@ Saved in `.minecraft/config/fallingsky/`:
 - `chat_alerts.json`: lists, screen text, sound, volume, text position
 - `sack_tracker.json`: tracked items and time, groups, hidden items, HUD position
 
+## Download
+
+- **Releases:** the jar for each version is on the [Releases page](../../releases).
+- **Latest build:** every push is built on GitHub. Open the **Actions** tab, click the newest run,
+  and download `fallingsky-jar` under **Artifacts** (you need to be signed in to GitHub).
+
+Put the jar in your `mods` folder together with Fabric API and Fabric Language Kotlin.
+
+To make a release, push a version tag: `git tag v1.0.0 && git push origin v1.0.0`.
+
 ## Building
 
 Needs **Java 25**.
