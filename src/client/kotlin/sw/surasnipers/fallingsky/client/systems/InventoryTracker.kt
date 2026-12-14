@@ -70,7 +70,8 @@ object InventoryTracker {
         ignore(nameOf(stack) ?: return, count.toLong())
     }
 
-    private fun ignore(item: String, count: Long) {
+    /** Don't count [count] of [item] if it comes into the inventory soon, e.g. because it was already counted from chat. */
+    fun ignore(item: String, count: Long) {
         val entry = ignored.getOrPut(item.lowercase()) { Ignored(0, 0) }
         entry.count += count
         entry.expiresAt = System.currentTimeMillis() + IGNORE_MILLIS

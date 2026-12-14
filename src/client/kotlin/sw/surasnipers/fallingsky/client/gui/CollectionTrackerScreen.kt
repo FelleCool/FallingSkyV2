@@ -96,10 +96,11 @@ class CollectionTrackerScreen : Screen(Component.literal("Collection Tracker")) 
         addRenderableWidget(button("Delete group", left + 255, y, 85) { deleteGroup() }).active = group != null
         y += ROW_SPACING
 
-        // New group, and which price the coin estimate uses
-        textBox(left, y, 140, "New group name", newGroupText) { newGroupText = it }
-        addRenderableWidget(button("Create", left + 143, y, 60) { createGroup() })
-        addRenderableWidget(button("Price: ${CollectionTrackerConfig.priceMode.shortLabel}", left + 210, y, 130) { cyclePrice() })
+        // New group, which price the coin estimate uses, and shard tracking
+        textBox(left, y, 110, "New group name", newGroupText) { newGroupText = it }
+        addRenderableWidget(button("Create", left + 113, y, 50) { createGroup() })
+        addRenderableWidget(button("Price: ${CollectionTrackerConfig.priceMode.shortLabel}", left + 166, y, 100) { cyclePrice() })
+        addRenderableWidget(button(if (CollectionTrackerConfig.trackShards) "Shards: On" else "Shards: Off", left + 270, y, 70) { toggleShards() })
         y += ROW_SPACING
 
         // Add an item to the group by name, e.g. one you haven't collected yet
@@ -355,6 +356,13 @@ class CollectionTrackerScreen : Screen(Component.literal("Collection Tracker")) 
         CollectionTrackerConfig.trackInventory = !CollectionTrackerConfig.trackInventory
         CollectionTrackerConfig.save()
         refresh(if (CollectionTrackerConfig.trackInventory) "Items coming into your inventory are tracked too" else "Only sack items are tracked")
+    }
+
+    /** Turns tracking attribute shards on or off. */
+    private fun toggleShards() {
+        CollectionTrackerConfig.trackShards = !CollectionTrackerConfig.trackShards
+        CollectionTrackerConfig.save()
+        refresh(if (CollectionTrackerConfig.trackShards) "Shards are tracked" else "Shards are not tracked")
     }
 
     private fun toggleHud() {

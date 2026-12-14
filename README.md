@@ -97,6 +97,9 @@ how many per hour.
 - **Inventory items** (on by default): items that come into your inventory are counted too, not only
   sack items. Items you drop and pick up again, items taken out of your sacks, and anything that moves
   while a menu (chest, bazaar, inventory) is open are not counted.
+- **Shards** (on by default): attribute shards you get from hunting, fishing, charming, loot share,
+  floor drops and bosses are read from chat and counted as e.g. "Lapis Zombie Shard", with bazaar
+  prices. Fusing isn't counted.
 - **Hide** items you don't want on the HUD.
 
 | Command | What it does |
@@ -106,6 +109,7 @@ how many per hour.
 | `/sk collection move` | Move and resize the HUD (drag to move, scroll to resize) |
 | `/sk collection price` | Switch the coin estimate: insta-sell → sell offer → NPC |
 | `/sk collection inventory` | Also count items that come into your inventory (on / off) |
+| `/sk collection shards` | Track attribute shards (on / off) |
 | `/sk collection group <name>` | Show a group on the HUD |
 | `/sk collection group all` | Show all items on the HUD |
 
@@ -113,7 +117,7 @@ how many per hour.
 
 - `<` / `>` switch between "All items" and your groups.
 - **Create** / **Delete group**.
-- **Price**: which price the coin estimate uses.
+- **Price**: which price the coin estimate uses. **Shards**: track shards on / off.
 - **Item name** box: type to filter the list (names starting with what you typed come first), then click
   **+ Group**, or **Add to group** for an item you haven't collected yet.
 - **Set** / **This area** / **This island**: tie the group to a location.

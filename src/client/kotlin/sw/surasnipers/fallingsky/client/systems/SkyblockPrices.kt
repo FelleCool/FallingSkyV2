@@ -68,7 +68,7 @@ object SkyblockPrices {
      * Items that aren't on the bazaar use their NPC price in the bazaar modes too.
      */
     fun priceOf(item: String, mode: PriceMode): Double? {
-        val ids = idsByName[item.lowercase()] ?: return null
+        val ids = idsByName[item.lowercase()] ?: shardId(item)?.let(::listOf) ?: return null
         if (mode != PriceMode.NPC) {
             for (id in ids) {
                 val price = bazaar[id] ?: continue
@@ -76,6 +76,16 @@ object SkyblockPrices {
             }
         }
         return ids.firstNotNullOfOrNull { npcPrices[it] }
+    }
+
+    /**
+     * Attribute shards aren't in the item list, but are on the bazaar as `SHARD_<NAME>`:
+     * "Lapis Zombie Shard" -> `SHARD_LAPIS_ZOMBIE`. They can't be sold to an NPC.
+     */
+    private fun shardId(item: String): String? {
+        if (!item.endsWith(" Shard", ignoreCase = true)) return null
+        val name = item.dropLast(" Shard".length).uppercase().replace(Regex("[^A-Z0-9]+"), "_").trim('_')
+        return "SHARD_$name".takeIf { name.isNotEmpty() }
     }
 
     private fun loadItems() {

@@ -97,6 +97,9 @@ object CollectionTrackerConfig {
     /** Whether items that come into the inventory (not only into sacks) are tracked too. */
     var trackInventory: Boolean = true
 
+    /** Whether attribute shards (from hunting, fishing, ...) are tracked. */
+    var trackShards: Boolean = true
+
     /** Which price the coin estimate uses. */
     var priceMode: PriceMode = PriceMode.INSTA_SELL
 
@@ -193,6 +196,7 @@ object CollectionTrackerConfig {
             trackedMillis = root.get("trackedMillis")?.asLong ?: 0
             hudEnabled = root.get("hudEnabled")?.asBoolean ?: true
             trackInventory = root.get("trackInventory")?.asBoolean ?: true
+            trackShards = root.get("trackShards")?.asBoolean ?: true
             hiddenItems.clear()
             root.getAsJsonArray("hiddenItems")?.forEach { hiddenItems += it.asString }
             groups.clear()
@@ -248,6 +252,7 @@ object CollectionTrackerConfig {
         root.addProperty("trackedMillis", trackedMillis)
         root.addProperty("hudEnabled", hudEnabled)
         root.addProperty("trackInventory", trackInventory)
+        root.addProperty("trackShards", trackShards)
         root.add("hiddenItems", GSON.toJsonTree(hiddenItems))
         root.add("groups", JsonObject().apply { groups.forEach { (name, group) -> add(name, groupToJson(group)) } })
         activeGroup?.let { root.addProperty("activeGroup", it) }

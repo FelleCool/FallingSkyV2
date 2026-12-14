@@ -15,6 +15,7 @@ import sw.surasnipers.fallingsky.client.utils.ChatUtils
  * `/sk collection hud`          - show or hide the collection tracker HUD.
  * `/sk collection move`         - move and resize the HUD.
  * `/sk collection inventory`    - also count items that come into the inventory (on / off).
+ * `/sk collection shards`       - track attribute shards (on / off).
  * `/sk collection price`      - switch the coin estimate between insta-sell, sell offer and NPC price.
  * `/sk collection group <name>` - show a saved group on the HUD.
  * `/sk collection group all`    - show all items on the HUD.
@@ -48,6 +49,12 @@ object CollectionTrackerCommand {
                     ChatUtils.send(
                         if (CollectionTrackerConfig.trackInventory) "Collection tracker counts inventory items too" else "Collection tracker counts only sack items",
                     )
+                    Command.SINGLE_SUCCESS
+                })
+                .then(ClientCommands.literal("shards").executes {
+                    CollectionTrackerConfig.trackShards = !CollectionTrackerConfig.trackShards
+                    CollectionTrackerConfig.save()
+                    ChatUtils.send(if (CollectionTrackerConfig.trackShards) "Collection tracker counts shards" else "Collection tracker ignores shards")
                     Command.SINGLE_SUCCESS
                 })
                 .then(ClientCommands.literal("move").executes {
